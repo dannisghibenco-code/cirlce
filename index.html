@@ -466,6 +466,16 @@ document.addEventListener('click',e=>{
   }
 });
 
+
+document.addEventListener('pointerdown',e=>{
+  document.querySelectorAll('details.tag-filter[open]').forEach(menu=>{
+    if(!menu.contains(e.target))menu.open=false;
+  });
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')document.querySelectorAll('details.tag-filter[open]').forEach(menu=>menu.open=false);
+});
+
 requestPersistence();
 render();if(!storageOK)toast('Хранилище недоступно. Используйте экспорт JSON.');
 </script></body></html>
