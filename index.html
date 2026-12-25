@@ -24,6 +24,7 @@ button:disabled{opacity:.55;cursor:wait}
 #peopleTags .tag-menu,#noteTags .tag-menu{left:auto;right:0}
 .filter-choices{max-height:230px;overflow:auto;margin-bottom:8px}
 .tag-menu>input{width:100%;margin-bottom:8px}
+.mode-label{display:grid;gap:3px;font-size:12px;color:#657568;margin-bottom:8px}.filter-mode{width:100%;padding:6px;font-size:13px}
 .tag-choice{display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer;overflow-wrap:anywhere}
 .tag-choice input{accent-color:#285844;flex:none}
 @media(max-width:760px){#peopleTags .tag-menu,#noteTags .tag-menu{left:0;right:auto}.toolbar{position:relative}.tag-filter{position:static}.tag-menu{left:0;right:auto;top:100%;width:min(230px,100%)}}
@@ -47,6 +48,8 @@ let data;let storageOK=true;try{let raw=localStorage.getItem(key);data=raw?JSON.
 let view='people',selected=null,q='',group='',dateFilter='';
 const selectedTags=new Set(),selectedGroups=new Set(),noteTags=new Set(),noteGroups=new Set();
 let noteQuery='';
+const tagModes={peopleTags:'any',noteTags:'any'};
+function matchesTags(chosen,values,mode){return !chosen.size||(mode==='all'?[...chosen].every(t=>values.includes(t)):[...chosen].some(t=>values.includes(t)))}
 function toast(t){$('#toast').textContent=t;$('#toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.add('hidden'),3500)}
 function save(){try{localStorage.setItem(key,JSON.stringify(data));storageOK=true;return true}catch(e){storageOK=false;toast('Не удалось сохранить в браузере. Экспортируйте JSON.');return false}}
 function nextDate(s,annual){if(!s)return null;let now=new Date(today()+'T00:00:00'),d=new Date(s+'T00:00:00');if(!Number.isFinite(+d))return null;if(annual){let m=d.getMonth(),day=d.getDate();d=new Date(now.getFullYear(),m,day);if(d<now)d=new Date(now.getFullYear()+1,m,day)}return d>=now?{date:d,days:Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)}:null}
@@ -68,7 +71,9 @@ function allTags(){return [...new Set(data.flatMap(p=>[...p.tags,...p.notes.flat
 
 function allGroups(){return [...new Set(data.map(p=>p.group).filter(Boolean))]}
 function filterMarkup(id,label){
-  return '<details class="tag-filter" id="'+id+'"><summary></summary><div class="tag-menu"><input type="search" placeholder="Поиск…" aria-label="Поиск: '+esc(label)+'"><div class="filter-choices"></div><button type="button" class="small filter-reset">Сбросить</button></div></details>';
+  return '<details class="tag-filter" id="'+id+'"><summary></summary><div class="tag-menu"><input type="search" placeholder="Поиск…" aria-label="Поиск: '+esc(label)+'">'+
+    (id in tagModes?'<label class="mode-label">Условие<select class="filter-mode"><option value="any" '+(tagModes[id]==='any'?'selected':'')+'>Любой из выбранных</option><option value="all" '+(tagModes[id]==='all'?'selected':'')+'>Все выбранные</option></select></label>':'')+
+    '<div class="filter-choices"></div><button type="button" class="small filter-reset">Сбросить</button></div></details>';
 }
 function initMultiFilter(id,label,values,chosen,changed){
   const root=$('#'+id),summary=root.querySelector('summary'),search=root.querySelector('input'),choices=root.querySelector('.filter-choices'),reset=root.querySelector('.filter-reset');
@@ -80,6 +85,8 @@ function initMultiFilter(id,label,values,chosen,changed){
     choices.innerHTML=matches.map(v=>'<label class="tag-choice"><input type="checkbox" value="'+esc(v)+'" '+(chosen.has(v)?'checked':'')+'> <span>'+esc(v)+'</span></label>').join('')||'<p class="muted">Ничего не найдено.</p>';
     reset.disabled=!chosen.size;
   }
+  const mode=root.querySelector('.filter-mode');
+  if(mode)mode.onchange=()=>{tagModes[id]=mode.value;changed()};
   search.oninput=draw;
   choices.onchange=e=>{if(e.target.type!=='checkbox')return;if(e.target.checked)chosen.add(e.target.value);else chosen.delete(e.target.value);draw();changed()};
   reset.onclick=()=>{chosen.clear();search.value='';draw();changed()};
@@ -96,13 +103,13 @@ function renderNoteFeed(m){
 function noteResults(){
   const query=noteQuery.trim().toLocaleLowerCase('ru');
   const list=data.flatMap(p=>p.notes.map(n=>({p,n}))).filter(({p,n})=>
-    (!noteGroups.size||noteGroups.has(p.group))&&[...noteTags].every(t=>n.tags.includes(t))&&
+    (!noteGroups.size||noteGroups.has(p.group))&&matchesTags(noteTags,n.tags,tagModes.noteTags)&&
     [p.name,n.text,...n.tags].join(' ').toLocaleLowerCase('ru').includes(query)
   ).sort((a,b)=>b.n.date.localeCompare(a.n.date));
   $('#noteResults').innerHTML='<p class="muted" style="margin-bottom:12px">'+list.length+' заметок</p>'+
     (list.map(({p,n})=>'<div class="noteitem">'+noteHTML(n,p,false)+'</div>').join('')||'<div class="empty">Заметок по выбранным фильтрам нет.</div>');
 }
-function cards(){let ev=events(),list=data.filter(p=>(!selectedGroups.size||selectedGroups.has(p.group))&&[...selectedTags].every(t=>[...p.tags,...p.notes.flatMap(n=>n.tags)].includes(t))&&(!dateFilter||ev.some(e=>e.p.id===p.id&&e.days<=Number(dateFilter)))&&[p.name,p.group,...p.tags,...p.facts.flatMap(f=>[f.name,f.value]),...p.notes.map(n=>n.text)].join(' ').toLowerCase().includes(q.toLowerCase()));$('#count').textContent=list.length+' из '+data.length;$('#grid').innerHTML=list.map(p=>'<button class="card" data-act="open" data-id="'+esc(p.id)+'"><div class="cover" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div></div><div class="cardbody"><div class="group">'+esc(p.group||'Без круга')+'</div><div class="cardname">'+esc(p.name)+'</div><div class="preview">'+(p.birthday?'ДР · '+esc(dateText(p.birthday)):'Дата рождения не указана')+'</div><div class="tags">'+tagHTML(p.tags)+'</div><div class="muted" style="font-size:12px">'+p.notes.length+' заметок · '+p.facts.length+' фактов</div></div></button>').join('')||'<div class="empty">Карточек не найдено.</div>'}
+function cards(){let ev=events(),list=data.filter(p=>(!selectedGroups.size||selectedGroups.has(p.group))&&matchesTags(selectedTags,[...p.tags,...p.notes.flatMap(n=>n.tags)],tagModes.peopleTags)&&(!dateFilter||ev.some(e=>e.p.id===p.id&&e.days<=Number(dateFilter)))&&[p.name,p.group,...p.tags,...p.facts.flatMap(f=>[f.name,f.value]),...p.notes.map(n=>n.text)].join(' ').toLowerCase().includes(q.toLowerCase()));$('#count').textContent=list.length+' из '+data.length;$('#grid').innerHTML=list.map(p=>'<button class="card" data-act="open" data-id="'+esc(p.id)+'"><div class="cover" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div></div><div class="cardbody"><div class="group">'+esc(p.group||'Без круга')+'</div><div class="cardname">'+esc(p.name)+'</div><div class="preview">'+(p.birthday?'ДР · '+esc(dateText(p.birthday)):'Дата рождения не указана')+'</div><div class="tags">'+tagHTML(p.tags)+'</div><div class="muted" style="font-size:12px">'+p.notes.length+' заметок · '+p.facts.length+' фактов</div></div></button>').join('')||'<div class="empty">Карточек не найдено.</div>'}
 function noteHTML(n,p,inside){return '<div class="entry"><div class="muted">'+esc(dateText(n.date))+(!inside?' · '+esc(p.name):'')+'</div><div>'+esc(n.text)+'</div><div class="tags">'+tagHTML(n.tags)+'</div><div class="actions">'+btn('Изменить','noteedit',p.id+'|'+n.id,'class="small"')+btn('Удалить','notedel',p.id+'|'+n.id,'class="small danger"')+(!inside?btn('Карточка','open',p.id,'class="small"'):'')+'</div></div>'}
 let chosen=colors[0];
 function modal(title,fields,submit){$('#modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><form class="form"><div class="sectionhead"><h2>'+esc(title)+'</h2><button type="button" data-act="close">×</button></div>'+fields+'<div class="formfoot"><button type="button" data-act="close">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></div></div>';let form=$('#modal form');form.onsubmit=e=>{e.preventDefault();submit(new FormData(form));};form.querySelector('input,textarea,select')?.focus()}
