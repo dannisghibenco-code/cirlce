@@ -28,6 +28,26 @@ button:disabled{opacity:.55;cursor:wait}
 .tag-choice{display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer;overflow-wrap:anywhere}
 .tag-choice input{accent-color:#285844;flex:none}
 @media(max-width:760px){#peopleTags .tag-menu,#noteTags .tag-menu{left:0;right:auto}.toolbar{position:relative}.tag-filter{position:static}.tag-menu{left:0;right:auto;top:100%;width:min(230px,100%)}}
+
+.note-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:14px;margin-top:14px}
+.story-card{display:flex;flex-direction:column;overflow:hidden;text-align:left;padding:0;border-radius:16px;background:#fff;border:1px solid #dce0d8;min-width:0}
+.story-card:hover{box-shadow:0 5px 18px #263b2815;background:#fff}
+.story-content{padding:15px;display:grid;gap:9px;width:100%}
+.story-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.story-open{font-size:12px;color:#285844;font-weight:600}
+.story-cover{width:100%;height:125px;object-fit:cover}
+.photo-gallery,.viewer-photos{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.gallery-photo{width:110px;height:90px;object-fit:cover;border-radius:10px;max-width:100%}
+.photo-editor{display:grid;gap:8px;min-width:0}
+.photo-editor input{max-width:100%}
+.photo-preview{display:grid;gap:4px}
+.story-viewer{position:fixed;inset:0;z-index:8;background:#f6f5f1;overflow:auto;overscroll-behavior:contain}
+.viewer-inner{max-width:850px;margin:auto;padding:clamp(18px,4vw,48px);display:grid;gap:16px}
+.viewer-bar{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.story-full{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.7}
+.viewer-photo{max-width:100%;max-height:75vh;object-fit:contain;border-radius:12px}
+.dialog{overflow-wrap:anywhere}
+.archive-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px}.archive-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;white-space:pre-wrap}
 </style></head><body>
 <div class="shell"><aside><div class="brand"><span class="logo"></span>Круг</div><div><div class="eyebrow">Записная книжка</div><nav class="nav" id="nav"></nav></div><div class="sidefoot"><div class="eyebrow">Данные на устройстве</div><button id="export">↓ Экспорт JSON</button><button id="import">↑ Импорт JSON</button><button id="clear" class="danger">Очистить данные</button><input id="file" type="file" accept=".json,application/json" class="hidden"></div></aside>
 <div class="workspace"><div id="backupReminder" class="backup-reminder hidden"></div><main id="main"></main></div></div><div id="modal"></div><div id="toast" class="toast hidden" role="status"></div>
@@ -53,23 +73,24 @@ function matchesTags(chosen,values,mode){return !chosen.size||(mode==='all'?[...
 function toast(t){$('#toast').textContent=t;$('#toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.add('hidden'),3500)}
 function save(){try{localStorage.setItem(key,JSON.stringify(data));storageOK=true;return true}catch(e){storageOK=false;toast('Не удалось сохранить в браузере. Экспортируйте JSON.');return false}}
 function nextDate(s,annual){if(!s)return null;let now=new Date(today()+'T00:00:00'),d=new Date(s+'T00:00:00');if(!Number.isFinite(+d))return null;if(annual){let m=d.getMonth(),day=d.getDate();d=new Date(now.getFullYear(),m,day);if(d<now)d=new Date(now.getFullYear()+1,m,day)}return d>=now?{date:d,days:Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)}:null}
-function events(){return data.flatMap(p=>[{name:'День рождения',date:p.birthday,annual:true},...p.dates].map(e=>({...e,p,...nextDate(e.date,e.annual)})).filter(e=>e.days!==undefined)).sort((a,b)=>a.days-b.days)}
+function events(){return data.filter(p=>!p.archived).flatMap(p=>[{name:'День рождения',date:p.birthday,annual:true},...p.dates].map(e=>({...e,p,...nextDate(e.date,e.annual)})).filter(e=>e.days!==undefined)).sort((a,b)=>a.days-b.days)}
 function initials(p){return p.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]||'').join('').toUpperCase()}
 function color(p){return colors.includes(p.color)?p.color:colors[0]}
 function tagHTML(a){return a.map(t=>'<span class="tag">#'+esc(t)+'</span>').join('')}
 function btn(label,action,id='',extra=''){return '<button '+extra+' data-act="'+action+'" data-id="'+esc(id)+'">'+label+'</button>'}
-function renderCore(){let nav=[['people','Люди'],['notes','Лента заметок'],['dates','Важные даты'],['backup','Резервные копии']];$('#nav').innerHTML=nav.map(([v,l])=>'<button data-view="'+v+'" class="'+(view===v?'active':'')+'">'+l+'</button>').join('');
+function renderCore(){let nav=[['people','Люди'],['notes','Лента заметок'],['dates','Важные даты'],['archive','Архив'],['backup','Резервные копии']];$('#nav').innerHTML=nav.map(([v,l])=>'<button data-view="'+v+'" class="'+(view===v?'active':'')+'">'+l+'</button>').join('');
 let m=$('#main'),p=data.find(x=>x.id===selected);
-if(p){m.innerHTML='<button class="linkbtn" data-act="back">← Все люди</button><div class="detail"><div class="detailhero" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div><div style="flex:1"><div class="group">'+esc(p.group||'Без круга')+'</div><h1 style="font-size:36px">'+esc(p.name)+'</h1><div class="tags">'+tagHTML(p.tags)+'</div></div><div class="actions">'+btn('Редактировать','edit',p.id)+btn('Удалить','delete',p.id,'class="danger"')+'</div></div><div class="detailbody"><section><div class="sectionhead"><h2>Факты</h2>'+btn('+ Факт','factadd',p.id)+'</div><div class="facts" style="margin-top:10px">'+(p.birthday?'<div class="fact"><small>День рождения</small>'+esc(dateText(p.birthday))+'</div>':'')+p.facts.map(f=>'<div class="fact"><small>'+esc(f.name)+'</small>'+esc(f.value)+'<div class="actions">'+btn('Изменить','factedit',f.id,'class="small"')+btn('Удалить','factdel',f.id,'class="small danger"')+'</div></div>').join('')+'</div></section><section><div class="sectionhead"><h2>Важные даты</h2>'+btn('+ Дата','dateadd',p.id)+'</div>'+p.dates.map(d=>'<div class="entry">'+esc(d.name)+' · '+esc(dateText(d.date))+(d.annual?' · ежегодно':'')+'<div class="actions">'+btn('Изменить','dateedit',d.id,'class="small"')+btn('Удалить','datedel',d.id,'class="small danger"')+'</div></div>').join('')+'</section><section><div class="sectionhead"><h2>Истории и заметки</h2>'+btn('+ Заметка','noteadd',p.id,'class="primary"')+'</div>'+[...p.notes].sort((a,b)=>b.date.localeCompare(a.date)).map(n=>noteHTML(n,p,true)).join('')+(!p.notes.length?'<p class="muted">Пока нет заметок.</p>':'')+'</section></div></div>';return}
+if(p){m.innerHTML='<button class="linkbtn" data-act="back">← Назад</button><div class="detail"><div class="detailhero" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div><div style="flex:1"><div class="group">'+esc(p.group||'Без круга')+'</div><h1 style="font-size:36px">'+esc(p.name)+'</h1><div class="tags">'+tagHTML(p.tags)+'</div></div><div class="actions">'+btn('Редактировать','edit',p.id)+archiveButton('person',p.id,'',!!p.archived)+btn('Удалить','delete',p.id,'class="danger"')+'</div></div><div class="detailbody">'+profilePhotosHTML(p)+'<section><div class="sectionhead"><h2>Факты</h2>'+btn('+ Факт','factadd',p.id)+'</div><div class="facts" style="margin-top:10px">'+(p.birthday?'<div class="fact"><small>День рождения</small>'+esc(dateText(p.birthday))+'</div>':'')+p.facts.map(f=>'<div class="fact"><small>'+esc(f.name)+'</small>'+esc(f.value)+'<div class="actions">'+btn('Изменить','factedit',f.id,'class="small"')+btn('Удалить','factdel',f.id,'class="small danger"')+'</div></div>').join('')+'</div></section><section><div class="sectionhead"><h2>Важные даты</h2>'+btn('+ Дата','dateadd',p.id)+'</div>'+p.dates.map(d=>'<div class="entry">'+esc(d.name)+' · '+esc(dateText(d.date))+(d.annual?' · ежегодно':'')+'<div class="actions">'+btn('Изменить','dateedit',d.id,'class="small"')+btn('Удалить','datedel',d.id,'class="small danger"')+'</div></div>').join('')+'</section><section><div class="sectionhead"><h2>Истории и заметки</h2>'+btn('+ Заметка','noteadd',p.id,'class="primary"')+'</div>'+'<div class="note-cards">'+p.notes.filter(n=>!n.archived).sort((a,b)=>b.date.localeCompare(a.date)).map(n=>noteHTML(n,p,true)).join('')+'</div>'+(!p.notes.some(n=>!n.archived)?'<p class="muted">Пока нет заметок.</p>':'')+'</section></div></div>';return}
+if(view==='archive'){renderArchive(m);return}
 if(view==='people'){let upcoming=events().filter(e=>e.days<=30).slice(0,6);m.innerHTML='<div class="top"><div><div class="eyebrow">Личная коллекция</div><h1>Люди</h1><p class="sub">Истории, детали и важные даты вашего круга.</p></div>'+btn('+ Человек','new','','class="primary"')+'</div><div class="banner"><span class="symbol">◷</span><div><strong>Ближайшие даты</strong><div class="dates">'+(upcoming.length?upcoming.map(e=>'<button class="datepill" data-act="open" data-id="'+esc(e.p.id)+'">'+esc(e.p.name)+' · '+esc(e.name)+' · '+(e.days===0?'сегодня':'через '+e.days+' дн.')+'</button>').join(''):'<span class="muted">В ближайшие 30 дней ничего не запланировано.</span>')+'</div></div></div><div class="sectionhead"><h2>Все карточки</h2><span class="muted" id="count"></span></div><div class="toolbar"><input type="search" id="search" placeholder="Поиск по имени и заметкам" value="'+esc(q)+'">'+filterMarkup('peopleGroups','Все круги')+filterMarkup('peopleTags','Теги')+'<select id="datesel"><option value="">Все даты</option><option value="30" '+(dateFilter==='30'?'selected':'')+'>В течение 30 дней</option><option value="7" '+(dateFilter==='7'?'selected':'')+'>В течение 7 дней</option></select></div><div class="grid" id="grid"></div>';$('#search').oninput=e=>{q=e.target.value;cards()};initMultiFilter('peopleGroups','Все круги',allGroups(),selectedGroups,cards);initMultiFilter('peopleTags','Теги',allTags(),selectedTags,cards);$('#datesel').onchange=e=>{dateFilter=e.target.value;cards()};cards()}
 else if(view==='notes'){renderNoteFeed(m)}
 else {m.innerHTML='<div class="top"><div><div class="eyebrow">Календарь</div><h1>Важные даты</h1></div></div>'+events().map(e=>'<div class="noteitem"><strong>'+esc(e.name)+'</strong> · '+esc(e.date.toString() && e.date instanceof Date?e.date.toLocaleDateString('ru-RU'): '')+'</div>').join(''); /* replaced below */ renderDates(m)}
 }
 function renderDates(m){m.innerHTML='<div class="top"><div><div class="eyebrow">Календарь</div><h1>Важные даты</h1></div></div>'+events().map(e=>'<div class="noteitem"><strong>'+esc(e.name)+'</strong> · '+esc(e.p.name)+' · '+esc(e.date.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}))+' <span class="muted">· '+(e.days===0?'сегодня':'через '+e.days+' дн.')+'</span> '+btn('Карточка','open',e.p.id,'class="small"')+'</div>').join('')+(!events().length?'<div class="empty">Предстоящих дат нет.</div>':'')}
 function options(a,sel){return a.sort((a,b)=>a.localeCompare(b,'ru')).map(x=>'<option '+(x===sel?'selected':'')+' value="'+esc(x)+'">'+esc(x)+'</option>').join('')}
-function allTags(){return [...new Set(data.flatMap(p=>[...p.tags,...p.notes.flatMap(n=>n.tags)]))]}
+function allTags(){return [...new Set(data.filter(p=>!p.archived).flatMap(p=>[...p.tags,...p.notes.filter(n=>!n.archived).flatMap(n=>n.tags)]))]}
 
-function allGroups(){return [...new Set(data.map(p=>p.group).filter(Boolean))]}
+function allGroups(){return [...new Set(data.filter(p=>!p.archived).map(p=>p.group).filter(Boolean))]}
 function filterMarkup(id,label){
   return '<details class="tag-filter" id="'+id+'"><summary></summary><div class="tag-menu"><input type="search" placeholder="Поиск…" aria-label="Поиск: '+esc(label)+'">'+
     (id in tagModes?'<label class="mode-label">Условие<select class="filter-mode"><option value="any" '+(tagModes[id]==='any'?'selected':'')+'>Любой из выбранных</option><option value="all" '+(tagModes[id]==='all'?'selected':'')+'>Все выбранные</option></select></label>':'')+
@@ -97,20 +118,20 @@ function renderNoteFeed(m){
     '<div class="toolbar"><input type="search" id="noteSearch" placeholder="Поиск по заметкам и людям" value="'+esc(noteQuery)+'">'+filterMarkup('noteGroups','Все круги')+filterMarkup('noteTags','Теги')+'</div><div id="noteResults"></div>';
   $('#noteSearch').oninput=e=>{noteQuery=e.target.value;noteResults()};
   initMultiFilter('noteGroups','Все круги',allGroups(),noteGroups,noteResults);
-  initMultiFilter('noteTags','Теги',[...new Set(data.flatMap(p=>p.notes.flatMap(n=>n.tags)))],noteTags,noteResults);
+  initMultiFilter('noteTags','Теги',[...new Set(data.filter(p=>!p.archived).flatMap(p=>p.notes.filter(n=>!n.archived).flatMap(n=>n.tags)))],noteTags,noteResults);
   noteResults();
 }
 function noteResults(){
   const query=noteQuery.trim().toLocaleLowerCase('ru');
-  const list=data.flatMap(p=>p.notes.map(n=>({p,n}))).filter(({p,n})=>
+  const list=data.filter(p=>!p.archived).flatMap(p=>p.notes.filter(n=>!n.archived).map(n=>({p,n}))).filter(({p,n})=>
     (!noteGroups.size||noteGroups.has(p.group))&&matchesTags(noteTags,n.tags,tagModes.noteTags)&&
     [p.name,n.text,...n.tags].join(' ').toLocaleLowerCase('ru').includes(query)
   ).sort((a,b)=>b.n.date.localeCompare(a.n.date));
   $('#noteResults').innerHTML='<p class="muted" style="margin-bottom:12px">'+list.length+' заметок</p>'+
-    (list.map(({p,n})=>'<div class="noteitem">'+noteHTML(n,p,false)+'</div>').join('')||'<div class="empty">Заметок по выбранным фильтрам нет.</div>');
+    (list.length?'<div class="note-cards">'+list.map(({p,n})=>noteHTML(n,p,false)).join('')+'</div>':'<div class="empty">Заметок по выбранным фильтрам нет.</div>');
 }
-function cards(){let ev=events(),list=data.filter(p=>(!selectedGroups.size||selectedGroups.has(p.group))&&matchesTags(selectedTags,[...p.tags,...p.notes.flatMap(n=>n.tags)],tagModes.peopleTags)&&(!dateFilter||ev.some(e=>e.p.id===p.id&&e.days<=Number(dateFilter)))&&[p.name,p.group,...p.tags,...p.facts.flatMap(f=>[f.name,f.value]),...p.notes.map(n=>n.text)].join(' ').toLowerCase().includes(q.toLowerCase()));$('#count').textContent=list.length+' из '+data.length;$('#grid').innerHTML=list.map(p=>'<button class="card" data-act="open" data-id="'+esc(p.id)+'"><div class="cover" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div></div><div class="cardbody"><div class="group">'+esc(p.group||'Без круга')+'</div><div class="cardname">'+esc(p.name)+'</div><div class="preview">'+(p.birthday?'ДР · '+esc(dateText(p.birthday)):'Дата рождения не указана')+'</div><div class="tags">'+tagHTML(p.tags)+'</div><div class="muted" style="font-size:12px">'+p.notes.length+' заметок · '+p.facts.length+' фактов</div></div></button>').join('')||'<div class="empty">Карточек не найдено.</div>'}
-function noteHTML(n,p,inside){return '<div class="entry"><div class="muted">'+esc(dateText(n.date))+(!inside?' · '+esc(p.name):'')+'</div><div>'+esc(n.text)+'</div><div class="tags">'+tagHTML(n.tags)+'</div><div class="actions">'+btn('Изменить','noteedit',p.id+'|'+n.id,'class="small"')+btn('Удалить','notedel',p.id+'|'+n.id,'class="small danger"')+(!inside?btn('Карточка','open',p.id,'class="small"'):'')+'</div></div>'}
+function cards(){let ev=events(),list=data.filter(p=>!p.archived&&(!selectedGroups.size||selectedGroups.has(p.group))&&matchesTags(selectedTags,[...p.tags,...p.notes.flatMap(n=>n.tags)],tagModes.peopleTags)&&(!dateFilter||ev.some(e=>e.p.id===p.id&&e.days<=Number(dateFilter)))&&[p.name,p.group,...p.tags,...p.facts.flatMap(f=>[f.name,f.value]),...p.notes.map(n=>n.text)].join(' ').toLowerCase().includes(q.toLowerCase()));$('#count').textContent=list.length+' из '+data.filter(p=>!p.archived).length;$('#grid').innerHTML=list.map(p=>'<button class="card" data-act="open" data-id="'+esc(p.id)+'"><div class="cover" style="background:'+color(p)+'"><div class="avatar" style="background:#ffffff80">'+esc(initials(p))+'</div></div><div class="cardbody"><div class="group">'+esc(p.group||'Без круга')+'</div><div class="cardname">'+esc(p.name)+'</div><div class="preview">'+(p.birthday?'ДР · '+esc(dateText(p.birthday)):'Дата рождения не указана')+'</div><div class="tags">'+tagHTML(p.tags)+'</div><div class="muted" style="font-size:12px">'+p.notes.length+' заметок · '+p.facts.length+' фактов</div></div></button>').join('')||'<div class="empty">Карточек не найдено.</div>'}
+function noteHTML(n,p,inside){return noteCard(n,p,inside)}
 let chosen=colors[0];
 function modal(title,fields,submit){$('#modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><form class="form"><div class="sectionhead"><h2>'+esc(title)+'</h2><button type="button" data-act="close">×</button></div>'+fields+'<div class="formfoot"><button type="button" data-act="close">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></div></div>';let form=$('#modal form');form.onsubmit=e=>{e.preventDefault();submit(new FormData(form));};form.querySelector('input,textarea,select')?.focus()}
 const field=(label,name,value='',type='text',required=false)=>'<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?'required':'')+'></label>';
@@ -120,13 +141,13 @@ function personForm(p){chosen=p?.color||colors[0];modal(p?'Редактиров�
 function confirmDo(message,fn){if(confirm(message)){fn();done()}}
 function subForm(p,type,item){if(type==='fact'){modal(item?'Изменить факт':'Новый факт',field('Название','name',item?.name,'text',true)+area('Значение','value',item?.value),f=>{let v={name:f.get('name').trim(),value:f.get('value').trim()};if(!v.name||!v.value)return;if(item)Object.assign(item,v);else p.facts.push({id:uid(),...v});done()})}
 if(type==='date'){modal(item?'Изменить дату':'Новая дата',field('Название','name',item?.name,'text',true)+field('Дата','date',item?.date||today(),'date',true)+'<label><span><input type="checkbox" name="annual" '+(item?.annual?'checked':'')+'> Повторяется ежегодно</span></label>',f=>{let v={name:f.get('name').trim(),date:f.get('date'),annual:f.has('annual')};if(!v.name)return;if(item)Object.assign(item,v);else p.dates.push({id:uid(),...v});done()})}
-if(type==='note'){modal(item?'Изменить заметку':'Новая заметка',area('История','text',item?.text)+field('Дата','date',item?.date||today(),'date',true)+field('Теги через запятую','tags',item?.tags.join(', ')),f=>{let v={text:f.get('text').trim(),date:f.get('date'),tags:tags(f.get('tags'))};if(!v.text)return;if(item)Object.assign(item,v);else p.notes.push({id:uid(),...v});done()})}}
-document.addEventListener('click',e=>{let b=e.target.closest('[data-act],[data-view]');if(!b)return;if(b.dataset.view){view=b.dataset.view;selected=null;render();return}let a=b.dataset.act,id=b.dataset.id,p=data.find(x=>x.id===id),cur=data.find(x=>x.id===selected);if(a==='close')$('#modal').innerHTML='';if(a==='color'){chosen=id;document.querySelectorAll('.swatch').forEach(x=>x.classList.toggle('selected',x.dataset.id===id))}if(a==='new')personForm();if(a==='open'){selected=id;view='people';render()}if(a==='back'){selected=null;render()}if(a==='edit')personForm(p);if(a==='delete')confirmDo('Удалить карточку и все её заметки?',()=>{data=data.filter(x=>x!==p);selected=null});if(a==='quicknote'){if(!data.length){personForm();return}modal('Выберите человека','<label>Карточка<select name="person">'+data.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>',f=>subForm(data.find(p=>p.id===f.get('person')),'note'))}
+if(type==='note')noteForm(p,item)}
+document.addEventListener('click',e=>{let b=e.target.closest('[data-act],[data-view]');if(!b)return;if(b.dataset.view){view=b.dataset.view;selected=null;render();return}let a=b.dataset.act,id=b.dataset.id,p=data.find(x=>x.id===id),cur=data.find(x=>x.id===selected);if(a==='close')$('#modal').innerHTML='';if(a==='color'){chosen=id;document.querySelectorAll('.swatch').forEach(x=>x.classList.toggle('selected',x.dataset.id===id))}if(a==='new')personForm();if(a==='open'){selected=id;view='people';render()}if(a==='back'){selected=null;render()}if(a==='edit')personForm(p);if(a==='delete')confirmDo('Удалить карточку и все её заметки?',()=>{data=data.filter(x=>x!==p);selected=null});if(a==='quicknote'){if(!data.some(p=>!p.archived)){personForm();return}modal('Выберите человека','<label>Карточка<select name="person">'+data.filter(p=>!p.archived).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>',f=>subForm(data.find(p=>p.id===f.get('person')),'note'))}
 for(let type of ['fact','date','note']){let arr=type==='fact'?'facts':type==='date'?'dates':'notes';if(a===type+'add')subForm(p,type);if(a===type+'edit'||a===type+'del'){let parts=id.split('|'),owner=parts.length>1?data.find(x=>x.id===parts[0]):cur,item=owner?.[arr].find(x=>x.id===parts.at(-1));if(!item)continue;if(a===type+'edit')subForm(owner,type,item);else confirmDo('Удалить этот элемент?',()=>{owner[arr]=owner[arr].filter(x=>x!==item)})}}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modal').innerHTML=''});
 $('#export').onclick=exportFile;
 $('#import').onclick=()=>$('#file').click();
-function normalize(raw){if(!Array.isArray(raw))throw Error();const str=x=>typeof x==='string'?x:'';const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(str(x))&&Number.isFinite(+new Date(x+'T12:00:00'))?x:'';return raw.map(p=>{if(!p||!str(p.name).trim())throw Error();let id=uid();return {id,name:str(p.name),group:str(p.group),birthday:validDate(p.birthday),color:color(p),tags:Array.isArray(p.tags)?p.tags.filter(x=>typeof x==='string'):[],facts:Array.isArray(p.facts)?p.facts.filter(Boolean).map(f=>({id:uid(),name:str(f.name),value:str(f.value)})):[],dates:Array.isArray(p.dates)?p.dates.filter(Boolean).map(d=>({id:uid(),name:str(d.name),date:validDate(d.date),annual:!!d.annual})):[],notes:Array.isArray(p.notes)?p.notes.filter(Boolean).map(n=>({id:uid(),date:validDate(n.date)||today(),text:str(n.text),tags:Array.isArray(n.tags)?n.tags.filter(x=>typeof x==='string'):[]})):[]}})}
+function normalize(raw){if(!Array.isArray(raw))throw Error();const str=x=>typeof x==='string'?x:'';const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(str(x))&&Number.isFinite(+new Date(x+'T12:00:00'))?x:'';return raw.map(p=>{if(!p||!str(p.name).trim())throw Error();let id=uid();return {id,archived:!!p.archived,name:str(p.name),group:str(p.group),birthday:validDate(p.birthday),color:color(p),photos:photoList(p.photos),tags:Array.isArray(p.tags)?p.tags.filter(x=>typeof x==='string'):[],facts:Array.isArray(p.facts)?p.facts.filter(Boolean).map(f=>({id:uid(),name:str(f.name),value:str(f.value)})):[],dates:Array.isArray(p.dates)?p.dates.filter(Boolean).map(d=>({id:uid(),name:str(d.name),date:validDate(d.date),annual:!!d.annual})):[],notes:Array.isArray(p.notes)?p.notes.filter(Boolean).map(n=>({id:uid(),archived:!!n.archived,date:validDate(n.date)||today(),text:str(n.text),photos:photoList(n.photos),tags:Array.isArray(n.tags)?n.tags.filter(x=>typeof x==='string'):[]})):[]}})}
 $('#file').onchange=async e=>{let file=e.target.files[0];if(!file)return;try{let obj=JSON.parse(await file.text()),incoming=normalize(obj.people??obj);if(replaceFromBackup(incoming,'file')){view='people';render();toast('Импорт завершён')}}catch(err){toast('Не удалось импортировать JSON. Проверьте формат и доступность хранилища.')}e.target.value=''};
 $('#clear').onclick=()=>confirmDo('Удалить все карточки и заметки? Сначала экспортируйте резервную копию, если она нужна.',()=>{data=[];selected=null;view='people';q=group=dateFilter='';selectedTags.clear();selectedGroups.clear();noteTags.clear();noteGroups.clear();noteQuery=''});
 // Ручное резервное копирование
@@ -277,6 +298,173 @@ function render(){
   else renderCore();
   refreshReminder();
 }
+
+const maxPhotos=8;
+function photoList(value){
+  return Array.isArray(value)?value.filter(s=>typeof s==='string'&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s)).slice(0,maxPhotos):[];
+}
+function photoImage(src,cls,alt='Фотография'){
+  return photoList([src]).length?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'">':'';
+}
+function noteCard(n,p,inside){
+  const photos=photoList(n.photos);
+  return '<button type="button" class="story-card" data-photoact="viewnote" data-pid="'+esc(p.id)+'" data-nid="'+esc(n.id)+'">'+
+    (photos.length?photoImage(photos[0],'story-cover'):'')+
+    '<span class="story-content"><span class="muted">'+esc(dateText(n.date))+(!inside?' · '+esc(p.name):'')+'</span>'+
+    '<span class="story-preview">'+esc(n.text)+'</span><span class="tags">'+tagHTML(n.tags)+'</span>'+
+    '<span class="story-open">Открыть заметку →</span></span></button>';
+}
+function profilePhotosHTML(p){
+  const photos=photoList(p.photos);
+  return '<section><div class="sectionhead"><h2>Фотографии</h2><button type="button" data-photoact="profile" data-pid="'+esc(p.id)+'">Добавить / изменить</button></div>'+
+    (photos.length?'<div class="photo-gallery">'+photos.map(src=>photoImage(src,'gallery-photo')).join('')+'</div>':'<p class="muted">Можно загрузить фото или вставить его через Ctrl+V.</p>')+'</section>';
+}
+function photoEditorMarkup(){
+  return '<div class="photo-editor" id="photoEditor"><strong>Фотографии</strong><p class="muted">Загрузите изображение или вставьте его через Ctrl+V / Cmd+V. До 8 фото.</p>'+
+    '<input id="photoUpload" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Загрузить фотографии">'+
+    '<div class="photo-gallery" id="photoPreviews"></div><p id="photoStatus" class="muted" role="status"></p></div>';
+}
+async function resizePhoto(file){
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Поддерживаются JPEG, PNG и WebP.');
+  if(file.size>25*1024*1024)throw Error('Размер исходного файла превышает 25 МБ.');
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('Не удалось прочитать изображение.'));image.src=url});
+    const scale=Math.min(1,1280/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Не удалось обработать изображение.');
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/webp',0.78);
+  }finally{URL.revokeObjectURL(url)}
+}
+function attachPhotoEditor(initial){
+  const root=$('#photoEditor'),upload=$('#photoUpload'),previews=$('#photoPreviews'),status=$('#photoStatus');
+  let photos=photoList(initial),processing=false;
+  function draw(){
+    previews.innerHTML=photos.map((src,i)=>'<div class="photo-preview">'+photoImage(src,'gallery-photo')+
+      '<button type="button" class="small" data-remove-photo="'+i+'">Удалить</button></div>').join('');
+    status.textContent=photos.length+' из '+maxPhotos+' фото';
+  }
+  async function add(files){
+    if(processing)return;
+    processing=true;const submit=root.closest('form')?.querySelector('[type="submit"]');if(submit)submit.disabled=true;
+    status.textContent='Обработка фотографий…';
+    let error='';
+    try{
+      for(const file of files){
+        if(photos.length>=maxPhotos){error='Достигнут лимит фотографий.';break}
+        try{const src=await resizePhoto(file);if(!photoList([src]).length)throw Error('Формат изображения не поддерживается.');photos.push(src)}
+        catch(err){error=err.message||'Ошибка загрузки фотографии.'}
+      }
+    }finally{
+      processing=false;if(submit)submit.disabled=false;draw();if(error)status.textContent+=' · '+error;upload.value='';
+    }
+  }
+  upload.onchange=()=>add([...upload.files]);
+  previews.onclick=e=>{const b=e.target.closest('[data-remove-photo]');if(b&&!processing){photos.splice(Number(b.dataset.removePhoto),1);draw()}};
+  root.addPhotos=add;root.getPhotos=()=>[...photos];draw();
+}
+function commitMediaChange(change){
+  try{
+    const draft=JSON.parse(JSON.stringify(data));change(draft);
+    localStorage.setItem(key,JSON.stringify(draft));
+    data=draft;storageOK=true;$('#modal').innerHTML='';closeViewer();render();return true;
+  }catch{toast('Не удалось сохранить. Возможно, хранилище заполнено. Удалите лишние фото или экспортируйте данные.');return false}
+}
+function profilePhotoForm(p){
+  const pid=p.id;
+  modal('Фотографии · '+p.name,photoEditorMarkup(),()=>{
+    const photos=$('#photoEditor').getPhotos();
+    commitMediaChange(draft=>{const person=draft.find(x=>x.id===pid);if(!person)throw Error();person.photos=photos});
+  });
+  attachPhotoEditor(p.photos);
+}
+function noteForm(p,item){
+  const pid=p.id,nid=item?.id;
+  modal(item?'Изменить заметку':'Новая заметка',area('История','text',item?.text)+field('Дата','date',item?.date||today(),'date',true)+
+    field('Теги через запятую','tags',item?.tags.join(', '))+photoEditorMarkup(),f=>{
+    const text=f.get('text').trim();if(!text)return;
+    const value={text,date:f.get('date'),tags:tags(f.get('tags')),photos:$('#photoEditor').getPhotos()};
+    commitMediaChange(draft=>{
+      const person=draft.find(x=>x.id===pid);if(!person)throw Error();
+      if(nid){const note=person.notes.find(x=>x.id===nid);if(!note)throw Error();Object.assign(note,value)}
+      else person.notes.push({id:uid(),...value});
+    });
+  });
+  attachPhotoEditor(item?.photos);
+}
+let viewingNote=null;
+function closeViewer(){
+  const viewer=$('#storyViewer');if(viewer)viewer.remove();viewingNote=null;
+}
+function showNote(pid,nid){
+  const p=data.find(x=>x.id===pid),n=p?.notes.find(x=>x.id===nid);if(!n)return;
+  closeViewer();viewingNote={pid,nid};
+  const viewer=document.createElement('div');viewer.id='storyViewer';viewer.className='story-viewer';
+  viewer.setAttribute('role','dialog');viewer.setAttribute('aria-modal','true');viewer.setAttribute('aria-label','Просмотр заметки');
+  viewer.innerHTML='<div class="viewer-inner"><div class="viewer-bar"><button type="button" data-photoact="close">← Закрыть</button>'+
+    '<div class="actions">'+archiveButton('note',pid,nid,!!n.archived)+'<button type="button" data-photoact="editnote">Изменить</button><button type="button" class="danger" data-photoact="delnote">Удалить</button></div></div>'+
+    '<div class="eyebrow">'+esc(p.name)+' · '+esc(dateText(n.date))+'</div><h1>История</h1><div class="tags">'+tagHTML(n.tags)+'</div>'+
+    '<div class="story-full">'+esc(n.text)+'</div><div class="viewer-photos">'+photoList(n.photos).map(src=>photoImage(src,'viewer-photo')).join('')+'</div></div>';
+  document.body.append(viewer);viewer.querySelector('button').focus();
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-photoact]');if(!b)return;
+  const action=b.dataset.photoact;
+  if(action==='viewnote')showNote(b.dataset.pid,b.dataset.nid);
+  if(action==='profile'){const p=data.find(x=>x.id===b.dataset.pid);if(p)profilePhotoForm(p)}
+  if(action==='close')closeViewer();
+  if((action==='editnote'||action==='delnote')&&viewingNote){
+    const p=data.find(x=>x.id===viewingNote.pid),n=p?.notes.find(x=>x.id===viewingNote.nid);
+    if(!n)return;
+    if(action==='editnote'){closeViewer();noteForm(p,n)}
+    else if(confirm('Удалить эту заметку вместе с фотографиями?')){p.notes=p.notes.filter(x=>x!==n);save();closeViewer();render()}
+  }
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&viewingNote)closeViewer()});
+document.addEventListener('paste',e=>{
+  const files=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/'));if(!files.length)return;
+  let editor=$('#photoEditor');
+  if(!editor&&viewingNote){
+    const p=data.find(x=>x.id===viewingNote.pid),n=p?.notes.find(x=>x.id===viewingNote.nid);
+    if(n){closeViewer();noteForm(p,n);editor=$('#photoEditor')}
+  }else if(!editor&&selected&&!$('#modal').innerHTML){
+    const p=data.find(x=>x.id===selected);if(p){profilePhotoForm(p);editor=$('#photoEditor')}
+  }
+  if(editor?.addPhotos){e.preventDefault();editor.addPhotos(files)}
+});
+
+
+function archiveButton(type,pid,nid,archived){
+  return '<button type="button" data-archive="'+type+'" data-pid="'+esc(pid)+'" data-nid="'+esc(nid)+'" data-restore="'+(archived?'1':'0')+'">'+(archived?'Восстановить':'В архив')+'</button>';
+}
+function renderArchive(m){
+  const people=data.filter(p=>p.archived);
+  const notes=data.filter(p=>!p.archived).flatMap(p=>p.notes.filter(n=>n.archived).map(n=>({p,n})));
+  m.innerHTML='<div class="top"><div><div class="eyebrow">Записная книжка</div><h1>Архив</h1><p class="sub">Записи сохранены и доступны для восстановления.</p></div></div>'+
+    '<section><h2>Карточки людей</h2><div class="archive-list">'+
+    (people.map(p=>'<div class="noteitem"><strong>'+esc(p.name)+'</strong><p class="muted">'+esc(p.group)+'</p><div class="actions">'+
+      '<button type="button" data-archive="open" data-pid="'+esc(p.id)+'">Открыть</button>'+archiveButton('person',p.id,'',true)+'</div></div>').join('')||'<p class="muted">Архивных карточек нет.</p>')+'</div></section>'+
+    '<section style="margin-top:24px"><h2>Заметки</h2><div class="archive-list">'+
+    (notes.map(({p,n})=>'<div class="noteitem"><strong>'+esc(p.name)+'</strong><p class="muted">'+esc(dateText(n.date))+'</p><p class="archive-preview">'+esc(n.text)+'</p><div class="actions">'+
+      '<button type="button" data-photoact="viewnote" data-pid="'+esc(p.id)+'" data-nid="'+esc(n.id)+'">Открыть</button>'+archiveButton('note',p.id,n.id,true)+'</div></div>').join('')||'<p class="muted">Архивных заметок нет.</p>')+'</div></section>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-archive]');if(!b)return;
+  const type=b.dataset.archive,pid=b.dataset.pid,nid=b.dataset.nid,restore=b.dataset.restore==='1';
+  if(type==='open'){selected=pid;view='archive';render();return}
+  if(!restore&&!confirm(type==='person'?'Отправить карточку человека в архив?':'Отправить заметку в архив?'))return;
+  if(commitMediaChange(draft=>{
+    const p=draft.find(x=>x.id===pid);if(!p)throw Error();
+    if(type==='person')p.archived=!restore;
+    else {const n=p.notes.find(x=>x.id===nid);if(!n)throw Error();n.archived=!restore}
+  })){
+    if(type==='person'){selected=null;view=restore?'people':'archive'}
+    render();toast(restore?'Запись восстановлена.':'Запись перемещена в архив.');
+  }
+});
 
 requestPersistence();
 render();if(!storageOK)toast('Хранилище недоступно. Используйте экспорт JSON.');
